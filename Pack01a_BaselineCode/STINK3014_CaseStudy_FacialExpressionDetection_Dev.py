@@ -6,9 +6,11 @@ import numpy as np
 from tensorflow.keras.utils import to_categorical
 import pandas as pd
 import matplotlib.pyplot as plt
+from tensorflow.keras.callbacks import EarlyStopping, ReduceLROnPlateau, ModelCheckpoint
+from sklearn.metrics import classification_report, confusion_matrix
 
 # data source
-data = pd.read_csv("fer2013.csv")
+data = pd.read_csv("Pack01a_BaselineCode/fer2013.csv")
 images = []
 labels = []
 
@@ -71,7 +73,46 @@ model.compile(optimizer='adam', loss='categorical_crossentropy', metrics=['accur
 model.summary()
 
 # Train CNN
-model.fit(X_train, y_train, epochs=1, batch_size=32, validation_split=0.2)
+history = model.fit(X_train, y_train, epochs=100, batch_size=32, validation_split=0.2)
+
+# Evaluate on held-out test set
+test_loss, test_acc = model.evaluate(X_test, y_test, verbose=0)
+print(f"\nTest Loss: {test_loss:.4f} | Test Accuracy: {test_acc:.4f}")
+
+y_true = np.argmax(y_test, axis=1)
+y_pred = np.argmax(model.predict(X_test, verbose=0), axis=1)
+
+cm = confusion_matrix(y_true, y_pred)
+tn, fp, fn, tp = cm.ravel()
+stress_detection_rate = tp / (tp + fn) if (tp + fn) > 0 else 0.0
+false_alarm_rate = fp / (fp + tn) if (fp + tn) > 0 else 0.0
+
+print("\nConfusion Matrix (rows=True [Calm, Stress], cols=Pred [Calm, Stress]):")
+print(cm)
+print(f"Stress Detection Rate (Recall/TPR): {stress_detection_rate:.4f}")
+print(f"False Alarm Rate (FPR):             {false_alarm_rate:.4f}\n")
+print(classification_report(y_true, y_pred, target_names=["Calm", "Stress"]))
+
+# Plot and save training & validation accuracy/loss curves
+fig, axes = plt.subplots(1, 2, figsize=(12, 4))
+axes[0].plot(history.history['accuracy'], label='Train Accuracy')
+axes[0].plot(history.history['val_accuracy'], label='Val Accuracy')
+axes[0].set_title('Model Accuracy')
+axes[0].set_xlabel('Epoch')
+axes[0].set_ylabel('Accuracy')
+axes[0].legend()
+
+axes[1].plot(history.history['loss'], label='Train Loss')
+axes[1].plot(history.history['val_loss'], label='Val Loss')
+axes[1].set_title('Model Loss')
+axes[1].set_xlabel('Epoch')
+axes[1].set_ylabel('Loss')
+axes[1].legend()
+
+plt.tight_layout()
+plt.savefig("training_history_baseline.png", dpi=150)
+plt.close()
+print("Training curves saved as training_history_baseline.png")
 
 # Save trained model
 model.save("stress_detector_cnn.h5")
