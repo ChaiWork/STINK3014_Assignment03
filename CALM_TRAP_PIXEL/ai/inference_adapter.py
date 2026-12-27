@@ -155,10 +155,15 @@ class InferenceAdapter:
                 self._fallback_to_simulation("Webcam read failed -> Simulation Mode")
                 break
 
+            # Mirror webcam horizontally so live preview feels natural
+            frame = cv2.flip(frame, 1)
+
             roi_batch, box = self.face_capture.detect_and_preprocess(frame)
-            preview = cv2.resize(frame, (88, 66))
-            scale_x = 88.0 / float(frame.shape[1])
-            scale_y = 66.0 / float(frame.shape[0])
+            prev_w, prev_h = 200, 150
+            interp = cv2.INTER_AREA if frame.shape[1] >= prev_w else cv2.INTER_LINEAR
+            preview = cv2.resize(frame, (prev_w, prev_h), interpolation=interp)
+            scale_x = float(prev_w) / float(frame.shape[1])
+            scale_y = float(prev_h) / float(frame.shape[0])
 
             if roi_batch is not None and box is not None:
                 label, conf, stress_prob = self.engine.predict(roi_batch)
@@ -169,7 +174,7 @@ class InferenceAdapter:
                     (int(x * scale_x), int(y * scale_y)),
                     (int((x + w) * scale_x), int((y + h) * scale_y)),
                     color,
-                    1,
+                    2,
                 )
                 result = InferenceResult(
                     raw_stress_prob=stress_prob,

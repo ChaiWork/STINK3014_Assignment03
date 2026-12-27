@@ -8,7 +8,6 @@ import pygame
 
 import config
 from ui.stress_meter import StressMeterWidget
-from ui.webcam_preview import WebcamPreviewWidget
 
 
 class PixelHUD:
@@ -69,6 +68,3 @@ class PixelHUD:
         if checkpoint_notice_timer > 0.0:
             cp_surf = self.font_sm.render("CHECKPOINT ACTIVATED! +150", False, config.COLOR_PORTAL_OUTER)
             surface.blit(cp_surf, (config.INTERNAL_WIDTH // 2 - cp_surf.get_width() // 2, 38))
-
-        if active_mode == "WEBCAM":
-            WebcamPreviewWidget.draw(surface, preview_bgr, snap.tier, snap.source_mode, self.font_sm)

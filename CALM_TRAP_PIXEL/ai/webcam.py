@@ -10,7 +10,7 @@ import numpy as np
 class WebcamManager:
     """Manages OpenCV VideoCapture lifecycle safely."""
 
-    def __init__(self, camera_index: int = 0, width: int = 320, height: int = 240) -> None:
+    def __init__(self, camera_index: int = 0, width: int = 640, height: int = 480) -> None:
         self.camera_index = int(camera_index)
         self.width = int(width)
         self.height = int(height)

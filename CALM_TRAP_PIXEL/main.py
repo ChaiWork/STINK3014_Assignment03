@@ -29,6 +29,7 @@ from game.sprites import PixelArtBank
 from game.trap_manager import TrapManager
 from ui.hud import PixelHUD
 from ui.menus import MenuRenderer
+from ui.webcam_preview import WebcamPreviewWidget
 
 
 class CalmTrapGame:
@@ -51,6 +52,7 @@ class CalmTrapGame:
 
         self.font_sm = pygame.font.SysFont("consolas", 9, bold=True)
         self.font_md = pygame.font.SysFont("consolas", 14, bold=True)
+        self.font_hd = pygame.font.SysFont("consolas", 12, bold=True)
 
         self.art = PixelArtBank()
         self.sfx = RetroSFX(enabled=not headless)
@@ -408,6 +410,20 @@ class CalmTrapGame:
         win_w, win_h = self.screen.get_size()
         scaled = pygame.transform.scale(self.canvas, (win_w, win_h))
         self.screen.blit(scaled, (0, 0))
+
+        # Draw crisp HD webcam preview on native display surface (does not blur pixel-art world)
+        if self.state.mode_state not in ("MAIN_MENU", "SETTINGS", "INSTRUCTIONS") and self.inference.active_mode == "WEBCAM":
+            preview_bgr = self.inference.get_preview_frame()
+            WebcamPreviewWidget.draw_hd(
+                screen=self.screen,
+                preview_bgr=preview_bgr,
+                tier=self.bio_snapshot.tier,
+                source_mode=self.bio_snapshot.source_mode,
+                predicted_label=self.bio_snapshot.predicted_label,
+                confidence=self.bio_snapshot.confidence,
+                font_hd=self.font_hd,
+            )
+
         pygame.display.flip()
 
     def run(self) -> None:

@@ -16,6 +16,7 @@ class FaceCapture:
     def __init__(self, cascade_path: Optional[Path] = None) -> None:
         resolved = self._resolve_cascade(cascade_path)
         self.cascade = cv2.CascadeClassifier(str(resolved)) if resolved is not None else None
+        self._clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
 
     @staticmethod
     def _resolve_cascade(explicit: Optional[Path]) -> Optional[Path]:
@@ -35,11 +36,12 @@ class FaceCapture:
             return None, None
 
         gray = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2GRAY)
+        gray_eq = self._clahe.apply(gray)
         faces = self.cascade.detectMultiScale(
-            gray,
-            scaleFactor=1.3,
-            minNeighbors=5,
-            minSize=config.CNN_INPUT_SIZE,
+            gray_eq,
+            scaleFactor=1.1,
+            minNeighbors=4,
+            minSize=(40, 40),
         )
         if len(faces) == 0:
             return None, None
