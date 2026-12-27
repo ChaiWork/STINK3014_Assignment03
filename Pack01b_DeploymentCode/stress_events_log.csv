@@ -62,3 +62,39 @@ timestamp,model,predicted_label,raw_stress_prob,stress_level_pct,stress_tier,con
 2026-12-27 15:32:10,stress_detector_cnn_exp4.h5,Stressed,0.9188,95.67,HIGH STRESS,30,0
 2026-12-27 15:32:10,stress_detector_cnn_exp4.h5,NoFace,0.0000,70.17,HIGH STRESS,22,1
 2026-12-27 15:32:15,stress_detector_cnn_exp4.h5,Stressed,0.7325,33.04,ELEVATED,3,0
+2026-12-27 15:38:55,stress_detector_cnn_exp4.h5,Stressed,0.8589,30.47,ELEVATED,2,0
+2026-12-27 15:38:58,stress_detector_cnn_exp4.h5,Stressed,0.7672,37.03,ELEVATED,3,0
+2026-12-27 15:38:59,stress_detector_cnn_exp4.h5,Calm,0.3645,52.25,ELEVATED,7,0
+2026-12-27 15:39:02,stress_detector_cnn_exp4.h5,Stressed,0.8878,31.30,ELEVATED,2,0
+2026-12-27 15:39:03,stress_detector_cnn_exp4.h5,Stressed,0.8936,94.85,HIGH STRESS,15,1
+2026-12-27 15:39:04,stress_detector_cnn_exp4.h5,Stressed,0.9117,90.90,HIGH STRESS,30,0
+2026-12-27 15:39:05,stress_detector_cnn_exp4.h5,Stressed,0.7644,88.03,HIGH STRESS,30,0
+2026-12-27 15:39:05,stress_detector_cnn_exp4.h5,Stressed,0.6470,83.26,HIGH STRESS,30,1
+2026-12-27 15:39:06,stress_detector_cnn_exp4.h5,Calm,0.0821,46.36,ELEVATED,12,0
+2026-12-27 15:39:09,stress_detector_cnn_exp4.h5,Stressed,0.7191,34.42,ELEVATED,3,0
+2026-12-27 15:39:10,stress_detector_cnn_exp4.h5,Calm,0.1783,47.55,ELEVATED,8,0
+2026-12-27 15:39:10,stress_detector_cnn_exp4.h5,Stressed,0.8996,90.90,HIGH STRESS,15,1
+2026-12-27 15:39:11,stress_detector_cnn_exp4.h5,Stressed,0.6005,64.99,ELEVATED,12,0
+2026-12-27 15:39:13,stress_detector_cnn_exp4.h5,Stressed,0.8161,35.20,ELEVATED,2,0
+2026-12-27 15:39:14,stress_detector_cnn_exp4.h5,Stressed,0.5579,74.28,HIGH STRESS,12,0
+2026-12-27 15:39:15,stress_detector_cnn_exp4.h5,Stressed,0.7640,83.49,HIGH STRESS,15,1
+2026-12-27 15:39:16,stress_detector_cnn_exp4.h5,Calm,0.1497,56.43,ELEVATED,14,0
+2026-12-27 15:39:24,stress_detector_cnn_exp4.h5,Stressed,0.6356,31.49,ELEVATED,3,0
+2026-12-27 15:39:25,stress_detector_cnn_exp4.h5,Stressed,0.8806,37.56,ELEVATED,3,0
+2026-12-27 15:39:26,stress_detector_cnn_exp4.h5,Stressed,0.6469,87.67,HIGH STRESS,15,1
+2026-12-27 15:39:27,stress_detector_cnn_exp4.h5,Calm,0.0383,57.75,ELEVATED,16,0
+2026-12-27 15:40:12,stress_detector_cnn_exp4.h5,Stressed,0.6860,35.40,ELEVATED,3,0
+2026-12-27 15:40:20,stress_detector_cnn_exp4.h5,Stressed,0.9066,31.26,ELEVATED,2,0
+2026-12-27 15:40:21,stress_detector_cnn_exp4.h5,Stressed,0.8267,86.82,HIGH STRESS,15,1
+2026-12-27 15:40:22,stress_detector_cnn_exp4.h5,Stressed,0.6652,79.56,HIGH STRESS,27,0
+2026-12-27 15:40:23,stress_detector_cnn_exp4.h5,Stressed,0.8748,93.85,HIGH STRESS,30,0
+2026-12-27 15:40:24,stress_detector_cnn_exp4.h5,Stressed,0.7825,90.60,HIGH STRESS,30,1
+2026-12-27 15:40:25,stress_detector_cnn_exp4.h5,Calm,0.2048,55.83,ELEVATED,13,0
+2026-12-27 15:40:26,stress_detector_cnn_exp4.h5,Stressed,0.6901,81.88,HIGH STRESS,23,0
+2026-12-27 15:40:26,stress_detector_cnn_exp4.h5,Calm,0.4485,79.41,HIGH STRESS,29,1
+2026-12-27 15:40:27,stress_detector_cnn_exp4.h5,Stressed,0.8816,80.95,HIGH STRESS,27,0
+2026-12-27 15:40:28,stress_detector_cnn_exp4.h5,Stressed,0.7276,89.83,HIGH STRESS,30,0
+2026-12-27 15:40:29,stress_detector_cnn_exp4.h5,Calm,0.4752,76.45,HIGH STRESS,28,1
+2026-12-27 15:40:30,stress_detector_cnn_exp4.h5,Calm,0.0569,56.13,ELEVATED,19,0
+2026-12-27 15:40:31,stress_detector_cnn_exp4.h5,Stressed,0.6626,34.32,ELEVATED,3,0
+2026-12-27 15:40:32,stress_detector_cnn_exp4.h5,Stressed,0.7216,87.34,HIGH STRESS,15,1
