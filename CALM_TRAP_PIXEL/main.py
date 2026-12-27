@@ -14,6 +14,8 @@ if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
 
 import config
+from biofeedback.controller import BiofeedbackController, BiofeedbackSnapshot
+from biofeedback.visual_effects import BiofeedbackVisualEffects
 from game.camera import Camera
 from game.checkpoint import CheckpointManager
 from game.game_state import GameState
@@ -46,6 +48,9 @@ class CalmTrapGame:
         self.art = PixelArtBank()
         self.sfx = RetroSFX(enabled=not headless)
         self.state = GameState()
+        self.biofeedback = BiofeedbackController(audio_enabled=not headless)
+        self.bio_snapshot = BiofeedbackSnapshot()
+        self.vfx = BiofeedbackVisualEffects()
 
         self.running = True
         self.elapsed_time = 0.0
@@ -85,6 +90,7 @@ class CalmTrapGame:
 
     def restart_full_game(self) -> None:
         self.state.reset_run()
+        self.biofeedback.reset()
         self._load_level(0)
 
     def handle_events(self) -> None:
@@ -97,6 +103,18 @@ class CalmTrapGame:
                         self.state.mode_state = "PAUSED"
                     elif self.state.mode_state == "PAUSED":
                         self.state.mode_state = "PLAYING"
+                elif event.key == pygame.K_1:
+                    self.biofeedback.set_simulated_stress(0.15)
+                elif event.key == pygame.K_2:
+                    self.biofeedback.set_simulated_stress(0.50)
+                elif event.key == pygame.K_3:
+                    self.biofeedback.set_simulated_stress(0.85)
+                elif event.key == pygame.K_4:
+                    self.biofeedback.set_simulated_stress(1.00)
+                elif event.key == pygame.K_0:
+                    self.biofeedback.set_simulated_stress(0.00)
+                elif event.key == pygame.K_m:
+                    self.biofeedback.toggle_mute()
                 elif event.key == pygame.K_r:
                     if self.state.mode_state in ("GAME_OVER", "VICTORY"):
                         self.restart_full_game()
@@ -137,6 +155,13 @@ class CalmTrapGame:
         self.state.level_time += dt
         if self._checkpoint_notice_timer > 0.0:
             self._checkpoint_notice_timer = max(0.0, self._checkpoint_notice_timer - dt)
+
+        # Update biofeedback constraints (Simulation Mode in Phase 3)
+        self.bio_snapshot = self.biofeedback.update(dt)
+        self.hazard_speed = self.bio_snapshot.hazard_speed
+        self.hint_visibility = self.bio_snapshot.hint_visibility
+        shake_dx, shake_dy = self.vfx.compute_shake_offset(self.bio_snapshot.shake_magnitude, self.elapsed_time)
+        self.camera.set_shake(shake_dx, shake_dy)
 
         if not self.player.alive:
             self.respawn_timer -= dt
@@ -203,32 +228,64 @@ class CalmTrapGame:
         self.traps.draw(self.canvas, cam_off, self.art, hint_visibility=self.hint_visibility)
         self.player.draw(self.canvas, cam_off, self.art)
 
-        # Minimal crisp Phase 2 HUD bar
-        hud_bar = pygame.Surface((config.INTERNAL_WIDTH, 20), pygame.SRCALPHA)
-        hud_bar.fill((12, 13, 22, 205))
+        # Apply Constraint A (Tunnel Vision) BEFORE HUD so HUD remains crisp & readable
+        self.vfx.apply_tunnel_vision(self.canvas, self.bio_snapshot.tunnel_vision)
+
+        # Phase 3 HUD bar (Gameplay + Biofeedback Stress Meter + Simulation Mode Badge)
+        hud_bar = pygame.Surface((config.INTERNAL_WIDTH, 28), pygame.SRCALPHA)
+        hud_bar.fill((12, 13, 22, 215))
         self.canvas.blit(hud_bar, (0, 0))
 
         # Pixel hearts for lives
         for i in range(config.INITIAL_LIVES):
             hx = 6 + i * 11
             if i < self.state.lives:
-                self.canvas.blit(self.art.heart_icon, (hx, 6))
+                self.canvas.blit(self.art.heart_icon, (hx, 5))
             else:
-                pygame.draw.rect(self.canvas, config.COLOR_STONE_DARK, (hx + 1, 7, 7, 6), 1)
+                pygame.draw.rect(self.canvas, config.COLOR_STONE_DARK, (hx + 1, 6, 7, 6), 1)
 
         info_text = self.font_sm.render(
             f"{self.level.name}  |  SCORE:{self.state.score}  |  DEATHS:{self.state.deaths}",
             False,
             config.COLOR_TEXT_WHITE,
         )
-        self.canvas.blit(info_text, (66, 5))
+        self.canvas.blit(info_text, (64, 4))
+
+        # Color-coded Stress Meter + Constraint Readout (Row 2 of HUD)
+        snap = self.bio_snapshot
+        tier_color = (
+            config.COLOR_CRITICAL
+            if snap.tier == "CRITICAL"
+            else (config.COLOR_ELEVATED if snap.tier == "ELEVATED" else config.COLOR_CALM)
+        )
+        meter_x, meter_y, meter_w, meter_h = 6, 17, 92, 7
+        pygame.draw.rect(self.canvas, config.COLOR_STONE_DARK, (meter_x, meter_y, meter_w, meter_h))
+        pygame.draw.rect(
+            self.canvas,
+            tier_color,
+            (meter_x, meter_y, int(meter_w * snap.stress_intensity), meter_h),
+        )
+        pygame.draw.rect(self.canvas, config.COLOR_TEXT_MUTED, (meter_x, meter_y, meter_w, meter_h), 1)
+
+        bio_text = self.font_sm.render(
+            f"STRESS:{snap.stress_intensity:.2f} [{snap.tier}]  "
+            f"TUNNEL:{int(snap.tunnel_vision * 100)}%  HAZARD:{snap.hazard_speed:.1f}x  [{snap.source_mode}]",
+            False,
+            tier_color,
+        )
+        self.canvas.blit(bio_text, (104, 16))
 
         fps_text = self.font_sm.render(f"{self.fps:3.0f} FPS", False, config.COLOR_TEXT_MUTED)
-        self.canvas.blit(fps_text, (config.INTERNAL_WIDTH - fps_text.get_width() - 6, 5))
+        self.canvas.blit(fps_text, (config.INTERNAL_WIDTH - fps_text.get_width() - 6, 4))
+
+        # Critical warning border & escalation notice
+        self.vfx.draw_warning_overlay(
+            self.canvas, snap.tier, snap.flash_timer, snap.notice_text, self.font_sm, self.elapsed_time
+        )
 
         if self._checkpoint_notice_timer > 0.0:
             cp_surf = self.font_sm.render("CHECKPOINT ACTIVATED! +150", False, config.COLOR_PORTAL_OUTER)
-            self.canvas.blit(cp_surf, (config.INTERNAL_WIDTH // 2 - cp_surf.get_width() // 2, 26))
+            self.canvas.blit(cp_surf, (config.INTERNAL_WIDTH // 2 - cp_surf.get_width() // 2, 34))
 
         if self.state.mode_state == "PAUSED":
             self._draw_center_banner("PAUSED", "ESC: Resume   |   R: Restart Level   |   Q: Quit")
