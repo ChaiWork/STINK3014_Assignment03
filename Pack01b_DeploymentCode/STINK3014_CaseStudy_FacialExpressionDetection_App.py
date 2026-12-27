@@ -7,7 +7,7 @@ import tensorflow as tf
 import numpy as np
 
 #load the CNN model (from previous CNN trained model)
-model = tf.keras.models.load_model("stress_detector_cnn.h5")
+model = tf.keras.models.load_model("emotion_stress_cnn_exp3.h5")
 labels_dict = {0: "Calm", 1: "Stressed"}
 
 #cv2.VideoCapture(0) - value 0 for the default-built in webcam

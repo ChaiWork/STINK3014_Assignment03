@@ -2,6 +2,7 @@
 #Chap 06 - Deep Learning (Stress Detection Model - Experiment 4)
 
 
+from pathlib import Path
 import pandas as pd
 import numpy as np
 import matplotlib.pyplot as plt
@@ -20,7 +21,9 @@ from tensorflow.keras.layers import (
 )
 
 # data source
-data = pd.read_csv("Pack01a_BaselineCode/fer2013.csv")
+EXP_DIR = Path(__file__).resolve().parent
+PROJECT_ROOT = EXP_DIR.parent.parent
+data = pd.read_csv(PROJECT_ROOT / "Pack01a_BaselineCode" / "fer2013.csv")
 images = []
 labels = []
 
@@ -131,13 +134,13 @@ model.summary()
 callbacks = [
     EarlyStopping(monitor='val_loss', patience=10, restore_best_weights=True),
     ReduceLROnPlateau(monitor='val_loss', factor=0.5, patience=4, min_lr=1e-6),
-    ModelCheckpoint("emotion_stress_cnn_exp4.h5", monitor='val_accuracy', save_best_only=True)
+    ModelCheckpoint(str(EXP_DIR / "emotion_stress_cnn_exp4.h5"), monitor='val_accuracy', save_best_only=True)
 ]
 
 history = model.fit(
     X_train, y_train,
     epochs=200,
-    batch_size=32,
+    batch_size=16,
     validation_split=0.2,
     callbacks=callbacks
 )
@@ -184,10 +187,10 @@ axes[1].set_ylabel('Loss')
 axes[1].legend()
 
 plt.tight_layout()
-plt.savefig("training_history_exp4.png", dpi=150)
+plt.savefig(EXP_DIR / "training_history_exp4.png", dpi=150)
 plt.close()
 print("Training curves saved as training_history_exp4.png")
 
 # Save trained model
-model.save("stress_detector_cnn_exp4.h5")
+model.save(str(EXP_DIR / "stress_detector_cnn_exp4.h5"))
 print("Model saved as stress_detector_cnn_exp4.h5")

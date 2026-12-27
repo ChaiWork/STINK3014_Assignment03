@@ -2,6 +2,7 @@
 #Chap 06 - Deep Learning (Stress Detection Model - to generate baseline pre-trained model stress_detector_cnn.h5)
 
 
+from pathlib import Path
 import pandas as pd
 import numpy as np
 import matplotlib.pyplot as plt
@@ -9,6 +10,8 @@ from sklearn.model_selection import train_test_split
 from sklearn.metrics import classification_report, confusion_matrix
 from tensorflow.keras.utils import to_categorical
 from tensorflow.keras.callbacks import EarlyStopping, ReduceLROnPlateau, ModelCheckpoint
+from tensorflow.keras.optimizers import AdamW
+from tensorflow.keras.losses import CategoricalCrossentropy
 from tensorflow.keras.models import Sequential
 from tensorflow.keras.layers import (
     Input, Conv2D, BatchNormalization, MaxPooling2D,
@@ -17,7 +20,9 @@ from tensorflow.keras.layers import (
 )
 
 # data source
-data = pd.read_csv("Pack01a_BaselineCode/fer2013.csv")
+EXP_DIR = Path(__file__).resolve().parent
+PROJECT_ROOT = EXP_DIR.parent.parent
+data = pd.read_csv(PROJECT_ROOT / "Pack01a_BaselineCode" / "fer2013.csv")
 images = []
 labels = []
 
@@ -71,7 +76,7 @@ model = Sequential([
 
     # Data augmentation (active only during training)
     RandomFlip("horizontal"),
-    RandomRotation(0.08),
+    RandomRotation(0.04),
     RandomZoom(0.1),
     RandomTranslation(0.08, 0.08),
 
@@ -99,28 +104,40 @@ model = Sequential([
     MaxPooling2D((2, 2)),
     Dropout(0.3),
 
+    # Block 4
+    Conv2D(256, (3, 3), padding='same', activation='relu'),
+    BatchNormalization(),
+    Conv2D(256, (3, 3), padding='same', activation='relu'),
+    BatchNormalization(),
+    MaxPooling2D((2, 2)),
+    Dropout(0.35),
+
     # Classifier head
     GlobalAveragePooling2D(),
-    Dense(128, activation='relu'),
+    Dense(256, activation='relu'),
     BatchNormalization(),
     Dropout(0.5),
     Dense(2, activation='softmax')
 ])
 
-model.compile(optimizer='adam', loss='categorical_crossentropy', metrics=['accuracy'])
+model.compile(
+    optimizer=AdamW(learning_rate=1e-3, weight_decay=1e-4),
+    loss=CategoricalCrossentropy(label_smoothing=0.05),
+    metrics=['accuracy']
+)
 
 model.summary()
 
 # Train CNN
 callbacks = [
-    EarlyStopping(monitor='val_loss', patience=8, restore_best_weights=True),
-    ReduceLROnPlateau(monitor='val_loss', factor=0.5, patience=3, min_lr=1e-6),
-    ModelCheckpoint("emotion_stress_cnn.h5", monitor='val_accuracy', save_best_only=True)
+    EarlyStopping(monitor='val_loss', patience=50, restore_best_weights=True),
+    ReduceLROnPlateau(monitor='val_loss', factor=0.5, patience=4, min_lr=1e-6),
+    ModelCheckpoint(str(EXP_DIR / "emotion_stress_cnn_exp3.h5"), monitor='val_accuracy', save_best_only=True)
 ]
 
 history = model.fit(
     X_train, y_train,
-    epochs=100,
+    epochs=200,
     batch_size=32,
     validation_split=0.2,
     callbacks=callbacks
@@ -131,7 +148,14 @@ test_loss, test_acc = model.evaluate(X_test, y_test, verbose=0)
 print(f"\nTest Loss: {test_loss:.4f} | Test Accuracy: {test_acc:.4f}")
 
 y_true = np.argmax(y_test, axis=1)
-y_pred = np.argmax(model.predict(X_test, verbose=0), axis=1)
+preds_orig = model.predict(X_test, verbose=0)
+y_pred = np.argmax(preds_orig, axis=1)
+
+# Horizontal-flip Test-Time Augmentation (TTA)
+preds_flip = model.predict(X_test[:, :, ::-1, :], verbose=0)
+preds_tta = 0.5 * (preds_orig + preds_flip)
+tta_acc = np.mean(np.argmax(preds_tta, axis=1) == y_true)
+print(f"Test Accuracy (with Flip TTA): {tta_acc:.4f}")
 
 cm = confusion_matrix(y_true, y_pred)
 tn, fp, fn, tp = cm.ravel()
@@ -161,10 +185,10 @@ axes[1].set_ylabel('Loss')
 axes[1].legend()
 
 plt.tight_layout()
-plt.savefig("training_history.png", dpi=150)
+plt.savefig(EXP_DIR / "training_history_exp3.png", dpi=150)
 plt.close()
-print("Training curves saved as training_history.png")
+print("Training curves saved as training_history_exp3.png")
 
 # Save trained model
-model.save("stress_detector_cnn.h5")
-print("Model saved as stress_detector_cnn.h5")
+model.save(str(EXP_DIR / "stress_detector_cnn_exp3.h5"))
+print("Model saved as stress_detector_cnn_exp3.h5")
