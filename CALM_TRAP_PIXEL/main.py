@@ -1,4 +1,4 @@
-"""Entry point and Phase 2 game loop for CALM TRAP: PIXEL EDITION."""
+"""Entry point and complete Phase 5 game loop for CALM TRAP: PIXEL EDITION."""
 
 from __future__ import annotations
 
@@ -6,7 +6,6 @@ import os
 import sys
 from pathlib import Path
 from typing import Optional
-import cv2
 import pygame
 
 # Ensure CALM_TRAP_PIXEL root is on sys.path regardless of working directory
@@ -16,6 +15,8 @@ if str(APP_DIR) not in sys.path:
 
 import config
 from ai.inference_adapter import InferenceAdapter
+from analytics.csv_logger import SessionCSVLogger
+from analytics.session_summary import SessionSummary, compute_session_summary
 from biofeedback.controller import BiofeedbackController, BiofeedbackSnapshot
 from biofeedback.visual_effects import BiofeedbackVisualEffects
 from game.camera import Camera
@@ -26,10 +27,14 @@ from game.player import Player
 from game.sfx import RetroSFX
 from game.sprites import PixelArtBank
 from game.trap_manager import TrapManager
+from ui.hud import PixelHUD
+from ui.menus import MenuRenderer
 
 
 class CalmTrapGame:
-    """Phase 2 complete playable 2D pixel-art trap platformer (3 levels, 7 traps, checkpoints)."""
+    """Complete 2D pixel-art biofeedback platformer with Menus, HUD, CNN, and CSV Analytics."""
+
+    MODES = ["DEMO", "WEBCAM", "SIMULATION"]
 
     def __init__(self, headless: bool = False, mode: Optional[str] = None) -> None:
         if headless:
@@ -49,14 +54,21 @@ class CalmTrapGame:
 
         self.art = PixelArtBank()
         self.sfx = RetroSFX(enabled=not headless)
-        self.state = GameState()
+        self.state = GameState(mode_state="PLAYING" if headless else "MAIN_MENU")
         self.biofeedback = BiofeedbackController(audio_enabled=not headless)
         self.bio_snapshot = BiofeedbackSnapshot()
         self.vfx = BiofeedbackVisualEffects()
+        self.hud = PixelHUD(self.font_sm)
+        self.menus = MenuRenderer(self.font_sm, self.font_md)
 
-        selected_mode = mode or ("SIMULATION" if headless else "DEMO")
-        self.inference = InferenceAdapter(mode=selected_mode)
-        self.inference.start()
+        self.headless = headless
+        self.selected_mode = mode or ("SIMULATION" if headless else "DEMO")
+        self.inference = InferenceAdapter(mode=self.selected_mode)
+        if headless or self.selected_mode != "SIMULATION":
+            self.inference.start()
+
+        self.csv_logger = SessionCSVLogger(enabled=not headless)
+        self.session_summary: Optional[SessionSummary] = None
 
         self.running = True
         self.elapsed_time = 0.0
@@ -84,6 +96,15 @@ class CalmTrapGame:
         self.respawn_timer = 0.0
         self._checkpoint_notice_timer = 0.0
 
+    def _start_new_run(self) -> None:
+        self.csv_logger.close()
+        self.csv_logger = SessionCSVLogger(enabled=not self.headless)
+        self.session_summary = None
+        self.state.reset_run()
+        self.biofeedback.reset()
+        self.inference.set_mode("SIMULATION" if self.selected_mode == "SIMULATION" else "WEBCAM")
+        self._load_level(0)
+
     def restart_level(self) -> None:
         self.player.set_spawn(self.level.spawn_pos)
         self.player.respawn()
@@ -94,16 +115,63 @@ class CalmTrapGame:
         self.state.level_time = 0.0
         self.respawn_timer = 0.0
 
-    def restart_full_game(self) -> None:
-        self.state.reset_run()
-        self.biofeedback.reset()
-        self._load_level(0)
+    def _finalize_summary(self) -> None:
+        self.session_summary = compute_session_summary(
+            records=self.csv_logger.records,
+            deaths=self.state.deaths,
+            final_score=self.state.score,
+            duration_sec=self.state.session_time,
+            session_id=self.csv_logger.session_id,
+            csv_path=str(self.csv_logger.csv_path),
+        )
+
+    def _handle_menu_key(self, key: int) -> None:
+        if self.state.mode_state == "MAIN_MENU":
+            if key in (pygame.K_UP, pygame.K_w):
+                self.menus.main_index = (self.menus.main_index - 1) % len(MenuRenderer.MAIN_OPTIONS)
+            elif key in (pygame.K_DOWN, pygame.K_s):
+                self.menus.main_index = (self.menus.main_index + 1) % len(MenuRenderer.MAIN_OPTIONS)
+            elif key in (pygame.K_RETURN, pygame.K_SPACE):
+                choice = MenuRenderer.MAIN_OPTIONS[self.menus.main_index]
+                if choice == "START GAME":
+                    self._start_new_run()
+                elif choice == "GAME MODE":
+                    idx = (self.MODES.index(self.selected_mode) + 1) % len(self.MODES)
+                    self.selected_mode = self.MODES[idx]
+                elif choice == "SETTINGS":
+                    self.state.mode_state = "SETTINGS"
+                elif choice == "INSTRUCTIONS":
+                    self.state.mode_state = "INSTRUCTIONS"
+                elif choice == "EXIT":
+                    self.running = False
+        elif self.state.mode_state == "SETTINGS":
+            if key in (pygame.K_UP, pygame.K_w):
+                self.menus.settings_index = (self.menus.settings_index - 1) % len(MenuRenderer.SETTINGS_OPTIONS)
+            elif key in (pygame.K_DOWN, pygame.K_s):
+                self.menus.settings_index = (self.menus.settings_index + 1) % len(MenuRenderer.SETTINGS_OPTIONS)
+            elif key == pygame.K_ESCAPE:
+                self.state.mode_state = "MAIN_MENU"
+            elif key in (pygame.K_RETURN, pygame.K_SPACE):
+                choice = MenuRenderer.SETTINGS_OPTIONS[self.menus.settings_index]
+                if choice == "AUDIO ALERTS":
+                    self.biofeedback.toggle_mute()
+                elif choice == "CNN FLIP TTA":
+                    self.inference.toggle_tta()
+                elif choice == "BACK":
+                    self.state.mode_state = "MAIN_MENU"
+        elif self.state.mode_state == "INSTRUCTIONS":
+            if key in (pygame.K_ESCAPE, pygame.K_RETURN, pygame.K_SPACE):
+                self.state.mode_state = "MAIN_MENU"
 
     def handle_events(self) -> None:
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
                 self.running = False
             elif event.type == pygame.KEYDOWN:
+                if self.state.mode_state in ("MAIN_MENU", "SETTINGS", "INSTRUCTIONS"):
+                    self._handle_menu_key(event.key)
+                    continue
+
                 if event.key == pygame.K_ESCAPE:
                     if self.state.mode_state == "PLAYING":
                         self.state.mode_state = "PAUSED"
@@ -113,6 +181,8 @@ class CalmTrapGame:
                     self.inference.toggle_mode()
                 elif event.key == pygame.K_t:
                     self.inference.toggle_tta()
+                elif event.key == pygame.K_m:
+                    self.biofeedback.toggle_mute()
                 elif event.key == pygame.K_1:
                     self.inference.set_mode("SIMULATION")
                     self.biofeedback.set_simulated_stress(0.15)
@@ -128,18 +198,18 @@ class CalmTrapGame:
                 elif event.key == pygame.K_0:
                     self.inference.set_mode("SIMULATION")
                     self.biofeedback.set_simulated_stress(0.00)
-                elif event.key == pygame.K_m:
-                    self.biofeedback.toggle_mute()
                 elif event.key == pygame.K_r:
                     if self.state.mode_state in ("GAME_OVER", "VICTORY"):
-                        self.restart_full_game()
+                        self._start_new_run()
                     else:
                         self.restart_level()
                 elif event.key == pygame.K_q and self.state.mode_state in ("PAUSED", "GAME_OVER", "VICTORY"):
-                    self.running = False
+                    self.state.mode_state = "MAIN_MENU"
                 elif event.key in (pygame.K_SPACE, pygame.K_RETURN) and self.state.mode_state == "LEVEL_CLEAR":
                     if self.state.advance_level(len(config.LEVEL_FILES)):
                         self._load_level(self.state.current_level_index)
+                    else:
+                        self._finalize_summary()
                 elif event.key == pygame.K_SPACE and self.state.mode_state == "PLAYING":
                     if self.player.on_ground or self.player.coyote_timer > 0.0:
                         self.sfx.play_jump()
@@ -154,15 +224,36 @@ class CalmTrapGame:
         right = keys[pygame.K_d] or keys[pygame.K_RIGHT]
         return (1 if right else 0) - (1 if left else 0)
 
+    def _log_current_sample(self, status: str, force: bool = False) -> None:
+        snap = self.bio_snapshot
+        self.csv_logger.log_sample(
+            elapsed_sec=self.state.session_time,
+            stress_intensity=snap.stress_intensity,
+            predicted_class=snap.predicted_label,
+            cnn_confidence=snap.confidence,
+            stress_tier=snap.tier,
+            tunnel_vision=snap.tunnel_vision,
+            hazard_speed=snap.hazard_speed,
+            current_level=self.level.level_id,
+            player_score=self.state.score,
+            player_lives=self.state.lives,
+            player_status=status,
+            force=force,
+        )
+
     def _handle_player_death(self) -> None:
         self.player.kill()
         self.sfx.play_death()
         self.state.record_death()
-        if self.state.mode_state != "GAME_OVER":
+        self._log_current_sample("TRAPPED", force=True)
+        if self.state.mode_state == "GAME_OVER":
+            self._finalize_summary()
+        else:
             self.respawn_timer = 0.45
 
     def step(self, dt: float, move_dir: Optional[int] = None) -> None:
         if self.state.mode_state != "PLAYING":
+            self.elapsed_time += dt
             return
 
         self.elapsed_time += dt
@@ -178,6 +269,7 @@ class CalmTrapGame:
             self.bio_snapshot = self.biofeedback.update(dt, external_prediction=ext)
         else:
             self.bio_snapshot = self.biofeedback.update(dt)
+
         self.hazard_speed = self.bio_snapshot.hazard_speed
         self.hint_visibility = self.bio_snapshot.hint_visibility
         shake_dx, shake_dy = self.vfx.compute_shake_offset(self.bio_snapshot.shake_magnitude, self.elapsed_time)
@@ -191,7 +283,6 @@ class CalmTrapGame:
                 self.camera.reset(self.player.rect)
             return
 
-        # Combine static level tiles + currently solid traps (disappearing/collapsing/landed blocks)
         combined_solids = self.level.solid_rects + self.traps.solid_rects
         direction = self._read_move_dir() if move_dir is None else move_dir
 
@@ -203,15 +294,16 @@ class CalmTrapGame:
             level_height=self.level.height_px,
         )
 
-        # Check pit fall death from Player.update
         if not self.player.alive:
             self.sfx.play_death()
             self.state.record_death()
-            if self.state.mode_state != "GAME_OVER":
+            self._log_current_sample("FELL", force=True)
+            if self.state.mode_state == "GAME_OVER":
+                self._finalize_summary()
+            else:
                 self.respawn_timer = 0.45
             return
 
-        # Update traps & check hazard collision
         killed_by_trap, trap_triggered = self.traps.update(
             dt=dt,
             player=self.player,
@@ -224,145 +316,99 @@ class CalmTrapGame:
             self._handle_player_death()
             return
 
-        # Checkpoints
         if self.checkpoints.update(self.player):
             self.sfx.play_checkpoint()
             self.state.record_checkpoint()
             self._checkpoint_notice_timer = 1.4
+            self._log_current_sample("CHECKPOINT", force=True)
 
-        # Level exit portal
         if self.player.rect.colliderect(self.level.exit_rect):
             self.sfx.play_level_clear()
             self.state.record_level_clear()
+            self._log_current_sample("LEVEL_CLEAR", force=True)
             if self.state.current_level_index + 1 < len(config.LEVEL_FILES):
                 self.state.mode_state = "LEVEL_CLEAR"
             else:
                 self.state.mode_state = "VICTORY"
+                self._finalize_summary()
+            return
 
+        self._log_current_sample("ALIVE", force=False)
         self.camera.update(dt, self.player.rect)
 
     def render(self) -> None:
-        cam_off = self.camera.offset
-        self.level.draw(self.canvas, cam_off, self.art, self.elapsed_time)
-        self.checkpoints.draw(self.canvas, cam_off, self.art)
-        self.traps.draw(self.canvas, cam_off, self.art, hint_visibility=self.hint_visibility)
-        self.player.draw(self.canvas, cam_off, self.art)
+        if self.state.mode_state == "MAIN_MENU":
+            self.menus.draw_main_menu(self.canvas, self.art, self.selected_mode, self.elapsed_time)
+        elif self.state.mode_state == "SETTINGS":
+            self.menus.draw_settings(self.canvas, self.biofeedback.alerts.muted, self.inference.engine.use_tta)
+        elif self.state.mode_state == "INSTRUCTIONS":
+            self.menus.draw_instructions(self.canvas)
+        else:
+            cam_off = self.camera.offset
+            self.level.draw(self.canvas, cam_off, self.art, self.elapsed_time)
+            self.checkpoints.draw(self.canvas, cam_off, self.art)
+            self.traps.draw(self.canvas, cam_off, self.art, hint_visibility=self.hint_visibility)
+            self.player.draw(self.canvas, cam_off, self.art)
 
-        # Apply Constraint A (Tunnel Vision) BEFORE HUD so HUD remains crisp & readable
-        self.vfx.apply_tunnel_vision(self.canvas, self.bio_snapshot.tunnel_vision)
+            # Apply Constraint A (Tunnel Vision) BEFORE HUD so HUD stays crisp
+            self.vfx.apply_tunnel_vision(self.canvas, self.bio_snapshot.tunnel_vision)
 
-        # Phase 3 HUD bar (Gameplay + Biofeedback Stress Meter + Simulation Mode Badge)
-        hud_bar = pygame.Surface((config.INTERNAL_WIDTH, 28), pygame.SRCALPHA)
-        hud_bar.fill((12, 13, 22, 215))
-        self.canvas.blit(hud_bar, (0, 0))
+            preview_bgr = self.inference.get_preview_frame() if self.inference.active_mode == "WEBCAM" else None
+            self.hud.draw(
+                surface=self.canvas,
+                state=self.state,
+                level=self.level,
+                snap=self.bio_snapshot,
+                art=self.art,
+                fps=self.fps,
+                preview_bgr=preview_bgr,
+                active_mode=self.inference.active_mode,
+                checkpoint_notice_timer=self._checkpoint_notice_timer,
+            )
 
-        # Pixel hearts for lives
-        for i in range(config.INITIAL_LIVES):
-            hx = 6 + i * 11
-            if i < self.state.lives:
-                self.canvas.blit(self.art.heart_icon, (hx, 5))
-            else:
-                pygame.draw.rect(self.canvas, config.COLOR_STONE_DARK, (hx + 1, 6, 7, 6), 1)
+            self.vfx.draw_warning_overlay(
+                self.canvas,
+                self.bio_snapshot.tier,
+                self.bio_snapshot.flash_timer,
+                self.bio_snapshot.notice_text,
+                self.font_sm,
+                self.elapsed_time,
+            )
 
-        info_text = self.font_sm.render(
-            f"{self.level.name}  |  SCORE:{self.state.score}  |  DEATHS:{self.state.deaths}",
-            False,
-            config.COLOR_TEXT_WHITE,
-        )
-        self.canvas.blit(info_text, (64, 4))
-
-        # Color-coded Stress Meter + Constraint Readout (Row 2 of HUD)
-        snap = self.bio_snapshot
-        tier_color = (
-            config.COLOR_CRITICAL
-            if snap.tier == "CRITICAL"
-            else (config.COLOR_ELEVATED if snap.tier == "ELEVATED" else config.COLOR_CALM)
-        )
-        meter_x, meter_y, meter_w, meter_h = 6, 17, 92, 7
-        pygame.draw.rect(self.canvas, config.COLOR_STONE_DARK, (meter_x, meter_y, meter_w, meter_h))
-        pygame.draw.rect(
-            self.canvas,
-            tier_color,
-            (meter_x, meter_y, int(meter_w * snap.stress_intensity), meter_h),
-        )
-        pygame.draw.rect(self.canvas, config.COLOR_TEXT_MUTED, (meter_x, meter_y, meter_w, meter_h), 1)
-
-        bio_text = self.font_sm.render(
-            f"STRESS:{snap.stress_intensity:.2f} [{snap.tier}]  "
-            f"TUNNEL:{int(snap.tunnel_vision * 100)}%  HAZARD:{snap.hazard_speed:.1f}x  [{snap.source_mode}]",
-            False,
-            tier_color,
-        )
-        self.canvas.blit(bio_text, (104, 16))
-
-        fps_text = self.font_sm.render(f"{self.fps:3.0f} FPS", False, config.COLOR_TEXT_MUTED)
-        self.canvas.blit(fps_text, (config.INTERNAL_WIDTH - fps_text.get_width() - 6, 4))
-
-        # Critical warning border & escalation notice
-        self.vfx.draw_warning_overlay(
-            self.canvas, snap.tier, snap.flash_timer, snap.notice_text, self.font_sm, self.elapsed_time
-        )
-
-        # Optional live webcam preview inset when in WEBCAM mode
-        if self.inference.active_mode == "WEBCAM":
-            preview_bgr = self.inference.get_preview_frame()
-            if preview_bgr is not None:
-                preview_rgb = cv2.cvtColor(preview_bgr, cv2.COLOR_BGR2RGB)
-                cam_surf = pygame.image.frombuffer(
-                    preview_rgb.tobytes(), (preview_rgb.shape[1], preview_rgb.shape[0]), "RGB"
+            if self.state.mode_state == "PAUSED":
+                self.menus.draw_overlay_banner(
+                    self.canvas, "PAUSED", "ESC: Resume   |   R: Restart Level   |   Q: Main Menu"
                 )
-                px = config.INTERNAL_WIDTH - preview_rgb.shape[1] - 6
-                py = 32
-                self.canvas.blit(cam_surf, (px, py))
-                pygame.draw.rect(
-                    self.canvas, tier_color, (px - 1, py - 1, preview_rgb.shape[1] + 2, preview_rgb.shape[0] + 2), 1
+            elif self.state.mode_state == "LEVEL_CLEAR":
+                self.menus.draw_overlay_banner(
+                    self.canvas,
+                    f"{self.level.name} CLEARED!",
+                    f"Score: {self.state.score}   |   Press SPACE or ENTER for Next Level",
                 )
-
-        if self._checkpoint_notice_timer > 0.0:
-            cp_surf = self.font_sm.render("CHECKPOINT ACTIVATED! +150", False, config.COLOR_PORTAL_OUTER)
-            self.canvas.blit(cp_surf, (config.INTERNAL_WIDTH // 2 - cp_surf.get_width() // 2, 34))
-
-        if self.state.mode_state == "PAUSED":
-            self._draw_center_banner("PAUSED", "ESC: Resume   |   R: Restart Level   |   Q: Quit")
-        elif self.state.mode_state == "LEVEL_CLEAR":
-            self._draw_center_banner(
-                f"{self.level.name} CLEARED!",
-                f"Score: {self.state.score}   |   Press SPACE or ENTER for Next Level",
-            )
-        elif self.state.mode_state == "GAME_OVER":
-            self._draw_center_banner(
-                "GAME OVER",
-                f"Final Score: {self.state.score}   |   Deaths: {self.state.deaths}   |   R: Retry   Q: Quit",
-                color=config.COLOR_HAZARD_RED,
-            )
-        elif self.state.mode_state == "VICTORY":
-            self._draw_center_banner(
-                "VICTORY! ALL LEVELS CLEARED",
-                f"Score: {self.state.score}  |  Deaths: {self.state.deaths}  |  Time: {self.state.session_time:.1f}s  |  R: Replay",
-            )
-        elif not self.player.alive:
-            self._draw_center_banner("TRAPPED!", "Respawning at checkpoint...", color=config.COLOR_HAZARD_RED)
+            elif self.state.mode_state == "GAME_OVER":
+                self.menus.draw_overlay_banner(
+                    self.canvas,
+                    "GAME OVER",
+                    "R: Retry Full Run   |   Q: Main Menu",
+                    color=config.COLOR_HAZARD_RED,
+                    summary=self.session_summary,
+                )
+            elif self.state.mode_state == "VICTORY":
+                self.menus.draw_overlay_banner(
+                    self.canvas,
+                    "VICTORY! ALL LEVELS CLEARED",
+                    "R: Play Again   |   Q: Main Menu",
+                    summary=self.session_summary,
+                )
+            elif not self.player.alive:
+                self.menus.draw_overlay_banner(
+                    self.canvas, "TRAPPED!", "Respawning at checkpoint...", color=config.COLOR_HAZARD_RED
+                )
 
         win_w, win_h = self.screen.get_size()
         scaled = pygame.transform.scale(self.canvas, (win_w, win_h))
         self.screen.blit(scaled, (0, 0))
         pygame.display.flip()
-
-    def _draw_center_banner(
-        self,
-        title: str,
-        subtitle: str,
-        color: tuple[int, int, int] = config.COLOR_PORTAL_OUTER,
-    ) -> None:
-        overlay = pygame.Surface((config.INTERNAL_WIDTH, config.INTERNAL_HEIGHT), pygame.SRCALPHA)
-        overlay.fill((10, 11, 18, 175))
-        self.canvas.blit(overlay, (0, 0))
-
-        t_surf = self.font_md.render(title, False, color)
-        s_surf = self.font_sm.render(subtitle, False, config.COLOR_TEXT_WHITE)
-        cx, cy = config.INTERNAL_WIDTH // 2, config.INTERNAL_HEIGHT // 2
-        self.canvas.blit(t_surf, (cx - t_surf.get_width() // 2, cy - 16))
-        self.canvas.blit(s_surf, (cx - s_surf.get_width() // 2, cy + 6))
 
     def run(self) -> None:
         try:
@@ -374,6 +420,7 @@ class CalmTrapGame:
                 self.step(dt)
                 self.render()
         finally:
+            self.csv_logger.close()
             self.inference.stop()
             pygame.quit()
 

@@ -11,10 +11,10 @@ SESSIONS_DIR = APP_ROOT / "data" / "sessions"
 
 # Verified Part I CNN model & Haar cascade locations (ordered by priority)
 PART1_MODEL_CANDIDATES = [
-    MODELS_DIR / "stress_detector_cnn_exp4.h5",
-    ASSIGNMENT_ROOT / "experiments" / "exp04_spatial_dropout_contrast" / "stress_detector_cnn_exp4.h5",
+    MODELS_DIR / "emotion_stress_cnn.h5",
     ASSIGNMENT_ROOT / "Pack01b_DeploymentCode" / "emotion_stress_cnn.h5",
-    ASSIGNMENT_ROOT / "experiments" / "exp06_slide_cnn_hyperparam_tuned" / "emotion_stress_cnn.h5",
+    ASSIGNMENT_ROOT / "experiments" / "exp04_spatial_dropout_contrast" / "stress_detector_cnn_exp4.h5",
+    ASSIGNMENT_ROOT / "Pack01b_DeploymentCode" / "stress_detector_cnn.h5",
 ]
 
 PART1_CASCADE_CANDIDATES = [
