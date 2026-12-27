@@ -6,6 +6,7 @@ import os
 import sys
 from pathlib import Path
 from typing import Optional
+import cv2
 import pygame
 
 # Ensure CALM_TRAP_PIXEL root is on sys.path regardless of working directory
@@ -14,6 +15,7 @@ if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
 
 import config
+from ai.inference_adapter import InferenceAdapter
 from biofeedback.controller import BiofeedbackController, BiofeedbackSnapshot
 from biofeedback.visual_effects import BiofeedbackVisualEffects
 from game.camera import Camera
@@ -29,7 +31,7 @@ from game.trap_manager import TrapManager
 class CalmTrapGame:
     """Phase 2 complete playable 2D pixel-art trap platformer (3 levels, 7 traps, checkpoints)."""
 
-    def __init__(self, headless: bool = False) -> None:
+    def __init__(self, headless: bool = False, mode: Optional[str] = None) -> None:
         if headless:
             os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
             os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
@@ -51,6 +53,10 @@ class CalmTrapGame:
         self.biofeedback = BiofeedbackController(audio_enabled=not headless)
         self.bio_snapshot = BiofeedbackSnapshot()
         self.vfx = BiofeedbackVisualEffects()
+
+        selected_mode = mode or ("SIMULATION" if headless else "DEMO")
+        self.inference = InferenceAdapter(mode=selected_mode)
+        self.inference.start()
 
         self.running = True
         self.elapsed_time = 0.0
@@ -103,15 +109,24 @@ class CalmTrapGame:
                         self.state.mode_state = "PAUSED"
                     elif self.state.mode_state == "PAUSED":
                         self.state.mode_state = "PLAYING"
+                elif event.key == pygame.K_TAB:
+                    self.inference.toggle_mode()
+                elif event.key == pygame.K_t:
+                    self.inference.toggle_tta()
                 elif event.key == pygame.K_1:
+                    self.inference.set_mode("SIMULATION")
                     self.biofeedback.set_simulated_stress(0.15)
                 elif event.key == pygame.K_2:
+                    self.inference.set_mode("SIMULATION")
                     self.biofeedback.set_simulated_stress(0.50)
                 elif event.key == pygame.K_3:
+                    self.inference.set_mode("SIMULATION")
                     self.biofeedback.set_simulated_stress(0.85)
                 elif event.key == pygame.K_4:
+                    self.inference.set_mode("SIMULATION")
                     self.biofeedback.set_simulated_stress(1.00)
                 elif event.key == pygame.K_0:
+                    self.inference.set_mode("SIMULATION")
                     self.biofeedback.set_simulated_stress(0.00)
                 elif event.key == pygame.K_m:
                     self.biofeedback.toggle_mute()
@@ -156,8 +171,13 @@ class CalmTrapGame:
         if self._checkpoint_notice_timer > 0.0:
             self._checkpoint_notice_timer = max(0.0, self._checkpoint_notice_timer - dt)
 
-        # Update biofeedback constraints (Simulation Mode in Phase 3)
-        self.bio_snapshot = self.biofeedback.update(dt)
+        # Update biofeedback constraints (Live CNN Webcam or Simulation Mode)
+        inf = self.inference.get_latest()
+        if self.inference.active_mode == "WEBCAM" and inf.source_mode == "CNN_WEBCAM":
+            ext = (inf.raw_stress_prob, inf.predicted_label, inf.confidence, inf.source_mode)
+            self.bio_snapshot = self.biofeedback.update(dt, external_prediction=ext)
+        else:
+            self.bio_snapshot = self.biofeedback.update(dt)
         self.hazard_speed = self.bio_snapshot.hazard_speed
         self.hint_visibility = self.bio_snapshot.hint_visibility
         shake_dx, shake_dy = self.vfx.compute_shake_offset(self.bio_snapshot.shake_magnitude, self.elapsed_time)
@@ -283,6 +303,21 @@ class CalmTrapGame:
             self.canvas, snap.tier, snap.flash_timer, snap.notice_text, self.font_sm, self.elapsed_time
         )
 
+        # Optional live webcam preview inset when in WEBCAM mode
+        if self.inference.active_mode == "WEBCAM":
+            preview_bgr = self.inference.get_preview_frame()
+            if preview_bgr is not None:
+                preview_rgb = cv2.cvtColor(preview_bgr, cv2.COLOR_BGR2RGB)
+                cam_surf = pygame.image.frombuffer(
+                    preview_rgb.tobytes(), (preview_rgb.shape[1], preview_rgb.shape[0]), "RGB"
+                )
+                px = config.INTERNAL_WIDTH - preview_rgb.shape[1] - 6
+                py = 32
+                self.canvas.blit(cam_surf, (px, py))
+                pygame.draw.rect(
+                    self.canvas, tier_color, (px - 1, py - 1, preview_rgb.shape[1] + 2, preview_rgb.shape[0] + 2), 1
+                )
+
         if self._checkpoint_notice_timer > 0.0:
             cp_surf = self.font_sm.render("CHECKPOINT ACTIVATED! +150", False, config.COLOR_PORTAL_OUTER)
             self.canvas.blit(cp_surf, (config.INTERNAL_WIDTH // 2 - cp_surf.get_width() // 2, 34))
@@ -330,14 +365,17 @@ class CalmTrapGame:
         self.canvas.blit(s_surf, (cx - s_surf.get_width() // 2, cy + 6))
 
     def run(self) -> None:
-        while self.running:
-            dt = self.clock.tick(config.TARGET_FPS) / 1000.0
-            if dt > 0:
-                self.fps = self.clock.get_fps() or config.TARGET_FPS
-            self.handle_events()
-            self.step(dt)
-            self.render()
-        pygame.quit()
+        try:
+            while self.running:
+                dt = self.clock.tick(config.TARGET_FPS) / 1000.0
+                if dt > 0:
+                    self.fps = self.clock.get_fps() or config.TARGET_FPS
+                self.handle_events()
+                self.step(dt)
+                self.render()
+        finally:
+            self.inference.stop()
+            pygame.quit()
 
 
 if __name__ == "__main__":
