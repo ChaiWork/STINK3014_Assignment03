@@ -1,0 +1,34 @@
+{
+  "id": 3,
+  "name": "LEVEL 3 - NO ROOM FOR ERROR",
+  "width_tiles": 80,
+  "height_tiles": 17,
+  "spawn_tile": [2, 14],
+  "exit_tile": [76, 10],
+  "platforms": [
+    {"x": 0,  "y": 14, "w": 9,  "h": 3},
+    {"x": 20, "y": 12, "w": 10, "h": 5},
+    {"x": 32, "y": 13, "w": 6,  "h": 4},
+    {"x": 40, "y": 12, "w": 8,  "h": 5},
+    {"x": 54, "y": 11, "w": 6,  "h": 6},
+    {"x": 66, "y": 11, "w": 5,  "h": 6},
+    {"x": 73, "y": 10, "w": 7,  "h": 7}
+  ],
+  "checkpoints": [
+    {"x": 28, "y": 12},
+    {"x": 55, "y": 11}
+  ],
+  "traps": [
+    {"type": "hidden_spike", "x": 6, "y": 13, "detection_range": 38},
+    {"type": "collapsing_floor", "x": 11, "y": 13, "w": 2, "delay": 0.26},
+    {"type": "disappearing_platform", "x": 15, "y": 12, "w": 3, "delay": 0.38, "respawn_time": 2.0},
+    {"type": "moving_spike", "start": [21, 11], "end": [25, 11], "speed": 58},
+    {"type": "fake_safe_platform", "x": 32, "y": 10, "w": 3},
+    {"type": "falling_ceiling", "x": 35, "y": 4, "stop_y": 13, "fall_speed": 205, "detection_range": 30},
+    {"type": "triggered_trap", "trigger": [42, 11], "origin": [47, 11], "dir_x": -1, "speed": 185, "max_distance": 130},
+    {"type": "collapsing_floor", "x": 50, "y": 11, "w": 2, "delay": 0.25},
+    {"type": "hidden_spike", "x": 58, "y": 10, "detection_range": 40},
+    {"type": "disappearing_platform", "x": 62, "y": 10, "w": 2, "delay": 0.36, "respawn_time": 1.9},
+    {"type": "moving_spike", "start": [67, 10], "end": [69, 10], "speed": 56}
+  ]
+}

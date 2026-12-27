@@ -80,3 +80,18 @@ COLOR_CRITICAL = (240, 68, 78)
 # Biofeedback stress tier boundaries (used from Phase 3 onward)
 STRESS_CALM_MAX = 0.30
 STRESS_CRITICAL_MIN = 0.70
+
+# Gameplay lives, scoring & level progression (Phase 2)
+INITIAL_LIVES = 5
+SCORE_CHECKPOINT = 150
+SCORE_LEVEL_CLEAR = 500
+SCORE_DEATH_PENALTY = 50
+LEVEL_FILES = ["level_01.json", "level_02.json", "level_03.json"]
+
+# Trap & checkpoint pixel-art colors
+COLOR_TRAP_METAL = (168, 178, 200)
+COLOR_CRACKED_STONE = (112, 92, 84)
+COLOR_CHECKPOINT_OFF = (100, 110, 132)
+COLOR_CHECKPOINT_ON = (74, 222, 128)
+COLOR_HEART = (235, 64, 88)
+COLOR_DISAPPEAR_VEIN = (82, 210, 232)

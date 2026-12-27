@@ -1,4 +1,4 @@
-"""Entry point and Phase 1 game loop for CALM TRAP: PIXEL EDITION."""
+"""Entry point and Phase 2 game loop for CALM TRAP: PIXEL EDITION."""
 
 from __future__ import annotations
 
@@ -15,13 +15,17 @@ if str(APP_DIR) not in sys.path:
 
 import config
 from game.camera import Camera
+from game.checkpoint import CheckpointManager
+from game.game_state import GameState
 from game.level import Level
 from game.player import Player
+from game.sfx import RetroSFX
 from game.sprites import PixelArtBank
+from game.trap_manager import TrapManager
 
 
 class CalmTrapGame:
-    """Phase 1 playable 2D pixel-art platformer foundation."""
+    """Phase 2 complete playable 2D pixel-art trap platformer (3 levels, 7 traps, checkpoints)."""
 
     def __init__(self, headless: bool = False) -> None:
         if headless:
@@ -40,25 +44,48 @@ class CalmTrapGame:
         self.font_md = pygame.font.SysFont("consolas", 14, bold=True)
 
         self.art = PixelArtBank()
-        self.level = Level.from_json(config.LEVELS_DIR / "level_01.json")
-        self.player = Player(self.level.spawn_pos)
-        self.camera = Camera(self.level.width_px, self.level.height_px)
-        self.camera.reset(self.player.rect)
+        self.sfx = RetroSFX(enabled=not headless)
+        self.state = GameState()
 
         self.running = True
-        self.paused = False
-        self.level_cleared = False
         self.elapsed_time = 0.0
         self.respawn_timer = 0.0
         self.fps = float(config.TARGET_FPS)
+        self.hazard_speed = 1.0
+        self.hint_visibility = 1.0
+        self._checkpoint_notice_timer = 0.0
+
+        self.level: Level
+        self.player: Player
+        self.camera: Camera
+        self.traps: TrapManager
+        self.checkpoints: CheckpointManager
+        self._load_level(0)
+
+    def _load_level(self, index: int) -> None:
+        level_path = config.LEVELS_DIR / config.LEVEL_FILES[index]
+        self.level = Level.from_json(level_path)
+        self.player = Player(self.level.spawn_pos)
+        self.camera = Camera(self.level.width_px, self.level.height_px)
+        self.camera.reset(self.player.rect)
+        self.traps = TrapManager.from_defs(self.level.trap_defs)
+        self.checkpoints = CheckpointManager.from_defs(self.level.checkpoint_defs)
+        self.respawn_timer = 0.0
+        self._checkpoint_notice_timer = 0.0
 
     def restart_level(self) -> None:
         self.player.set_spawn(self.level.spawn_pos)
         self.player.respawn()
+        self.checkpoints.reset()
+        self.traps.reset()
         self.camera.reset(self.player.rect)
-        self.paused = False
-        self.level_cleared = False
+        self.state.mode_state = "PLAYING"
+        self.state.level_time = 0.0
         self.respawn_timer = 0.0
+
+    def restart_full_game(self) -> None:
+        self.state.reset_run()
+        self._load_level(0)
 
     def handle_events(self) -> None:
         for event in pygame.event.get():
@@ -66,12 +93,23 @@ class CalmTrapGame:
                 self.running = False
             elif event.type == pygame.KEYDOWN:
                 if event.key == pygame.K_ESCAPE:
-                    self.paused = not self.paused
+                    if self.state.mode_state == "PLAYING":
+                        self.state.mode_state = "PAUSED"
+                    elif self.state.mode_state == "PAUSED":
+                        self.state.mode_state = "PLAYING"
                 elif event.key == pygame.K_r:
-                    self.restart_level()
-                elif event.key == pygame.K_q and self.paused:
+                    if self.state.mode_state in ("GAME_OVER", "VICTORY"):
+                        self.restart_full_game()
+                    else:
+                        self.restart_level()
+                elif event.key == pygame.K_q and self.state.mode_state in ("PAUSED", "GAME_OVER", "VICTORY"):
                     self.running = False
-                elif event.key == pygame.K_SPACE and not self.paused and not self.level_cleared:
+                elif event.key in (pygame.K_SPACE, pygame.K_RETURN) and self.state.mode_state == "LEVEL_CLEAR":
+                    if self.state.advance_level(len(config.LEVEL_FILES)):
+                        self._load_level(self.state.current_level_index)
+                elif event.key == pygame.K_SPACE and self.state.mode_state == "PLAYING":
+                    if self.player.on_ground or self.player.coyote_timer > 0.0:
+                        self.sfx.play_jump()
                     self.player.queue_jump()
             elif event.type == pygame.KEYUP:
                 if event.key == pygame.K_SPACE:
@@ -83,67 +121,136 @@ class CalmTrapGame:
         right = keys[pygame.K_d] or keys[pygame.K_RIGHT]
         return (1 if right else 0) - (1 if left else 0)
 
+    def _handle_player_death(self) -> None:
+        self.player.kill()
+        self.sfx.play_death()
+        self.state.record_death()
+        if self.state.mode_state != "GAME_OVER":
+            self.respawn_timer = 0.45
+
     def step(self, dt: float, move_dir: Optional[int] = None) -> None:
-        if self.paused or self.level_cleared:
+        if self.state.mode_state != "PLAYING":
             return
 
         self.elapsed_time += dt
+        self.state.session_time += dt
+        self.state.level_time += dt
+        if self._checkpoint_notice_timer > 0.0:
+            self._checkpoint_notice_timer = max(0.0, self._checkpoint_notice_timer - dt)
 
         if not self.player.alive:
             self.respawn_timer -= dt
             if self.respawn_timer <= 0.0:
                 self.player.respawn()
+                self.traps.reset()
                 self.camera.reset(self.player.rect)
             return
 
+        # Combine static level tiles + currently solid traps (disappearing/collapsing/landed blocks)
+        combined_solids = self.level.solid_rects + self.traps.solid_rects
         direction = self._read_move_dir() if move_dir is None else move_dir
+
         self.player.update(
             dt=dt,
             move_dir=direction,
-            solids=self.level.solid_rects,
+            solids=combined_solids,
             level_width=self.level.width_px,
             level_height=self.level.height_px,
         )
 
+        # Check pit fall death from Player.update
         if not self.player.alive:
-            self.respawn_timer = 0.40
+            self.sfx.play_death()
+            self.state.record_death()
+            if self.state.mode_state != "GAME_OVER":
+                self.respawn_timer = 0.45
             return
 
+        # Update traps & check hazard collision
+        killed_by_trap, trap_triggered = self.traps.update(
+            dt=dt,
+            player=self.player,
+            hazard_speed=self.hazard_speed,
+            hint_visibility=self.hint_visibility,
+        )
+        if trap_triggered:
+            self.sfx.play_trap_trigger()
+        if killed_by_trap:
+            self._handle_player_death()
+            return
+
+        # Checkpoints
+        if self.checkpoints.update(self.player):
+            self.sfx.play_checkpoint()
+            self.state.record_checkpoint()
+            self._checkpoint_notice_timer = 1.4
+
+        # Level exit portal
         if self.player.rect.colliderect(self.level.exit_rect):
-            self.level_cleared = True
+            self.sfx.play_level_clear()
+            self.state.record_level_clear()
+            if self.state.current_level_index + 1 < len(config.LEVEL_FILES):
+                self.state.mode_state = "LEVEL_CLEAR"
+            else:
+                self.state.mode_state = "VICTORY"
 
         self.camera.update(dt, self.player.rect)
 
     def render(self) -> None:
-        self.level.draw(self.canvas, self.camera.offset, self.art, self.elapsed_time)
-        self.player.draw(self.canvas, self.camera.offset, self.art)
+        cam_off = self.camera.offset
+        self.level.draw(self.canvas, cam_off, self.art, self.elapsed_time)
+        self.checkpoints.draw(self.canvas, cam_off, self.art)
+        self.traps.draw(self.canvas, cam_off, self.art, hint_visibility=self.hint_visibility)
+        self.player.draw(self.canvas, cam_off, self.art)
 
-        # Minimal crisp Phase 1 HUD
-        hud_bar = pygame.Surface((config.INTERNAL_WIDTH, 18), pygame.SRCALPHA)
-        hud_bar.fill((12, 13, 22, 190))
+        # Minimal crisp Phase 2 HUD bar
+        hud_bar = pygame.Surface((config.INTERNAL_WIDTH, 20), pygame.SRCALPHA)
+        hud_bar.fill((12, 13, 22, 205))
         self.canvas.blit(hud_bar, (0, 0))
 
-        left_text = self.font_sm.render(
-            f"{self.level.name}   |   DEATHS: {self.player.deaths}",
+        # Pixel hearts for lives
+        for i in range(config.INITIAL_LIVES):
+            hx = 6 + i * 11
+            if i < self.state.lives:
+                self.canvas.blit(self.art.heart_icon, (hx, 6))
+            else:
+                pygame.draw.rect(self.canvas, config.COLOR_STONE_DARK, (hx + 1, 7, 7, 6), 1)
+
+        info_text = self.font_sm.render(
+            f"{self.level.name}  |  SCORE:{self.state.score}  |  DEATHS:{self.state.deaths}",
             False,
             config.COLOR_TEXT_WHITE,
         )
-        right_text = self.font_sm.render(
-            f"A/D:MOVE  SPACE:JUMP  R:RESTART  ESC:PAUSE  |  {self.fps:4.0f} FPS",
-            False,
-            config.COLOR_TEXT_MUTED,
-        )
-        self.canvas.blit(left_text, (6, 4))
-        self.canvas.blit(right_text, (config.INTERNAL_WIDTH - right_text.get_width() - 6, 4))
+        self.canvas.blit(info_text, (66, 5))
 
-        if self.paused:
-            self._draw_center_banner("PAUSED", "ESC: Resume   |   R: Restart   |   Q: Quit")
-        elif self.level_cleared:
-            self._draw_center_banner("LEVEL CLEARED!", f"Deaths: {self.player.deaths}   |   Press R to Replay")
+        fps_text = self.font_sm.render(f"{self.fps:3.0f} FPS", False, config.COLOR_TEXT_MUTED)
+        self.canvas.blit(fps_text, (config.INTERNAL_WIDTH - fps_text.get_width() - 6, 5))
+
+        if self._checkpoint_notice_timer > 0.0:
+            cp_surf = self.font_sm.render("CHECKPOINT ACTIVATED! +150", False, config.COLOR_PORTAL_OUTER)
+            self.canvas.blit(cp_surf, (config.INTERNAL_WIDTH // 2 - cp_surf.get_width() // 2, 26))
+
+        if self.state.mode_state == "PAUSED":
+            self._draw_center_banner("PAUSED", "ESC: Resume   |   R: Restart Level   |   Q: Quit")
+        elif self.state.mode_state == "LEVEL_CLEAR":
+            self._draw_center_banner(
+                f"{self.level.name} CLEARED!",
+                f"Score: {self.state.score}   |   Press SPACE or ENTER for Next Level",
+            )
+        elif self.state.mode_state == "GAME_OVER":
+            self._draw_center_banner(
+                "GAME OVER",
+                f"Final Score: {self.state.score}   |   Deaths: {self.state.deaths}   |   R: Retry   Q: Quit",
+                color=config.COLOR_HAZARD_RED,
+            )
+        elif self.state.mode_state == "VICTORY":
+            self._draw_center_banner(
+                "VICTORY! ALL LEVELS CLEARED",
+                f"Score: {self.state.score}  |  Deaths: {self.state.deaths}  |  Time: {self.state.session_time:.1f}s  |  R: Replay",
+            )
         elif not self.player.alive:
-            self._draw_center_banner("FELL!", "Respawning...", color=config.COLOR_HAZARD_RED)
+            self._draw_center_banner("TRAPPED!", "Respawning at checkpoint...", color=config.COLOR_HAZARD_RED)
 
-        # Nearest-neighbor crisp pixel-art scaling to display surface
         win_w, win_h = self.screen.get_size()
         scaled = pygame.transform.scale(self.canvas, (win_w, win_h))
         self.screen.blit(scaled, (0, 0))
@@ -156,7 +263,7 @@ class CalmTrapGame:
         color: tuple[int, int, int] = config.COLOR_PORTAL_OUTER,
     ) -> None:
         overlay = pygame.Surface((config.INTERNAL_WIDTH, config.INTERNAL_HEIGHT), pygame.SRCALPHA)
-        overlay.fill((10, 11, 18, 165))
+        overlay.fill((10, 11, 18, 175))
         self.canvas.blit(overlay, (0, 0))
 
         t_surf = self.font_md.render(title, False, color)

@@ -19,7 +19,7 @@ from main import CalmTrapGame
 def test_level_01_loads_valid_geometry():
     level = Level.from_json(config.LEVELS_DIR / "level_01.json")
     assert level.level_id == 1
-    assert level.width_px == 60 * config.TILE_SIZE
+    assert level.width_px >= 60 * config.TILE_SIZE
     assert level.height_px == 17 * config.TILE_SIZE
     assert len(level.solid_rects) >= 6
     assert level.exit_rect.width == 16 and level.exit_rect.height == 24

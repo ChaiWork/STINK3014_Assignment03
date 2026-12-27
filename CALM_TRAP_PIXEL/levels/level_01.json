@@ -1,20 +1,27 @@
 {
   "id": 1,
   "name": "LEVEL 1 - THE FIRST LIE",
-  "width_tiles": 60,
+  "width_tiles": 65,
   "height_tiles": 17,
   "spawn_tile": [2, 14],
-  "exit_tile": [56, 12],
+  "exit_tile": [61, 12],
   "platforms": [
     {"x": 0,  "y": 14, "w": 12, "h": 3},
     {"x": 14, "y": 14, "w": 8,  "h": 3},
-    {"x": 18, "y": 12, "w": 4,  "h": 2},
-    {"x": 25, "y": 13, "w": 7,  "h": 4},
-    {"x": 28, "y": 12, "w": 1,  "h": 1},
-    {"x": 34, "y": 11, "w": 5,  "h": 1},
-    {"x": 41, "y": 10, "w": 5,  "h": 1},
-    {"x": 48, "y": 12, "w": 12, "h": 5}
+    {"x": 19, "y": 12, "w": 4,  "h": 2},
+    {"x": 25, "y": 13, "w": 8,  "h": 4},
+    {"x": 35, "y": 11, "w": 5,  "h": 1},
+    {"x": 41, "y": 14, "w": 7,  "h": 3},
+    {"x": 50, "y": 13, "w": 5,  "h": 4},
+    {"x": 57, "y": 12, "w": 8,  "h": 5}
   ],
-  "checkpoints": [],
-  "traps": []
+  "checkpoints": [
+    {"x": 21, "y": 12}
+  ],
+  "traps": [
+    {"type": "hidden_spike", "x": 16, "y": 13, "detection_range": 38},
+    {"type": "triggered_trap", "trigger": [27, 12], "origin": [32, 12], "dir_x": -1, "speed": 145, "max_distance": 130},
+    {"type": "fake_safe_platform", "x": 42, "y": 11, "w": 3},
+    {"type": "hidden_spike", "x": 52, "y": 12, "detection_range": 38}
+  ]
 }

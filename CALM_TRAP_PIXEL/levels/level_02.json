@@ -1,0 +1,31 @@
+{
+  "id": 2,
+  "name": "LEVEL 2 - FALSE SECURITY",
+  "width_tiles": 72,
+  "height_tiles": 17,
+  "spawn_tile": [2, 14],
+  "exit_tile": [68, 11],
+  "platforms": [
+    {"x": 0,  "y": 14, "w": 10, "h": 3},
+    {"x": 22, "y": 13, "w": 7,  "h": 4},
+    {"x": 31, "y": 13, "w": 3,  "h": 4},
+    {"x": 37, "y": 13, "w": 6,  "h": 4},
+    {"x": 45, "y": 12, "w": 6,  "h": 5},
+    {"x": 53, "y": 12, "w": 6,  "h": 5},
+    {"x": 65, "y": 11, "w": 7,  "h": 6}
+  ],
+  "checkpoints": [
+    {"x": 25, "y": 13},
+    {"x": 48, "y": 12}
+  ],
+  "traps": [
+    {"type": "disappearing_platform", "x": 12, "y": 13, "w": 3, "delay": 0.45, "respawn_time": 2.0},
+    {"type": "disappearing_platform", "x": 17, "y": 12, "w": 3, "delay": 0.45, "respawn_time": 2.0},
+    {"type": "falling_ceiling", "x": 27, "y": 4, "stop_y": 13, "fall_speed": 175, "detection_range": 28},
+    {"type": "collapsing_floor", "x": 34, "y": 13, "w": 3, "delay": 0.30},
+    {"type": "moving_spike", "start": [38, 12], "end": [42, 12], "speed": 46},
+    {"type": "hidden_spike", "x": 55, "y": 11, "detection_range": 38},
+    {"type": "falling_ceiling", "x": 57, "y": 4, "stop_y": 12, "fall_speed": 185, "detection_range": 28},
+    {"type": "disappearing_platform", "x": 61, "y": 11, "w": 2, "delay": 0.40, "respawn_time": 2.0}
+  ]
+}
