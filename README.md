@@ -33,16 +33,14 @@ Each folder inside `experiments/` contains its own self-contained training scrip
 
 ## 2. Experiment Complexity & Performance Comparison
 
-| Exp | Folder | Key Architectural Design | Pooling / Bridge | Optimizer & Regularization | Trainable Params | Non-Trainable Params | Test Accuracy |
-| :-: | :--- | :--- | :--- | :--- | ---: | ---: | :---: |
-| **1** | `exp01_baseline` | 2 Conv (`32, 64`, valid) + `Dense(128)` | `MaxPool` + `Flatten(6400)` | `Adam`, `Dropout(0.3)` | `838,402` | `0` | ~70.5% (val) |
-| **2** | `exp02_vgg3_batchnorm_gap` | 3-Block double Conv (`32, 64, 128`) + `BN` + Geom Aug | `MaxPool` + `GlobalAvgPool(128)` | `Adam`, `Dropout(0.25–0.5)` | `304,354` | `1,152` | 78.00% |
-| **3** | `exp03_vgg4_adamw_labelsmoothing` | 4-Block double Conv (`32..256`) + `BN` + `Dense(256)` | `MaxPool` + `GlobalAvgPool(256)` | `AdamW(1e-4)`, Label Smooth `0.05` | `1,240,418` | `2,432` | 80.66% (80.90% TTA) |
-| **4** | `exp04_spatial_dropout_contrast` | 4-Block double Conv (`32..256`) + `BN` + `Dense(128)` | `MaxPool` + `GlobalAvgPool(256)` | `AdamW(3e-4)`, `SpatialDropout2D`, `RandomContrast`, LS `0.08` | `1,207,138` | `2,176` | **81.98% (82.80% TTA)** |
-| **5** | `exp05_silu_separable_cosine` | 4-Block Conv (`SiLU`, `he_normal`) + 5th `SeparableConv2D(256)` | `MaxPool` + `GlobalAvgPool(256)` | `AdamW(3e-4)`, Cosine Warmup LR, Balanced `class_weight` | `1,273,442` | `2,688` | ~81.6% (val) |
-| **6** | `exp06_slide_cnn_hyperparam_tuned` | **Chap 06 Slide CNN**: 4-Block stacked `3x3` (`16, 32, 64, 128`, `same`, `ReLU`) + `Dense(128)` + `Softmax` | `MaxPool(2x2)` + **`Flatten(1152)`** | `Adam(lr=0.001)`, `Dropout(0.25, 0.50)`, `EarlyStopping`, `ReduceLROnPlateau` | **`441,074`** *(Candidate C)* | **`0`** | Run `train_exp06_slide_cnn.py` |
-
-*(Note: Experiment 6 also tunes Candidate A `[32, 64, valid]` = `838,402` params and Candidate B `[32, 64, 128, same]` = `682,882` params before training the best candidate.)*
+| Exp | Folder | Key Architectural Design | Pooling / Bridge | Optimizer & Regularization | Total Params | Test Accuracy | Flip TTA | Stress TPR | False Alarm FPR |
+| :-: | :--- | :--- | :--- | :--- | ---: | :---: | :---: | :---: | :---: |
+| **1** | `exp01_baseline` | 2 Conv (`32, 64`, valid) + `Dense(128)` | `MaxPool` + `Flatten(6400)` | `Adam`, `Dropout(0.3)` | `838,402` | 62.42% (1-ep) | 62.00% | 45.05% | 22.95% |
+| **2** | `exp02_vgg3_batchnorm_gap` | 3-Block double Conv (`32, 64, 128`) + `BN` + Geom Aug | `MaxPool` + `GlobalAvgPool(128)` | `Adam`, `Dropout(0.25–0.5)` | `305,506` | 78.25% | 79.15% | 79.94% | 23.16% |
+| **3** | `exp03_vgg4_adamw_labelsmoothing` | 4-Block double Conv (`32..256`) + `BN` + `Dense(256)` | `MaxPool` + `GlobalAvgPool(256)` | `AdamW(1e-4)`, Label Smooth `0.05` | `1,242,850` | 80.66% | 80.89% | 80.37% | 19.10% |
+| **4** | `exp04_spatial_dropout_contrast` | 4-Block double Conv (`32..256`) + `BN` + `Dense(128)` | `MaxPool` + `GlobalAvgPool(256)` | `AdamW(3e-4)`, `SpatialDropout2D`, `RandomContrast`, LS `0.08` | `1,209,186` | **81.98%** | **82.80%** | 80.84% | **17.07%** |
+| **5** | `exp05_silu_separable_cosine` | 4-Block Conv (`SiLU`, `he_normal`) + 5th `SeparableConv2D(256)` | `MaxPool` + `GlobalAvgPool(256)` | `AdamW(3e-4)`, Cosine Warmup LR, Balanced `class_weight` | `1,276,962` | 81.96% | 82.23% | **81.76%** | 17.87% |
+| **6** | `exp06_slide_cnn_hyperparam_tuned` | **Chap 06 Slide CNN**: 4-Block stacked `3x3` (`16..128`, `same`, `ReLU`) + `Dense(128)` + `Softmax` | `MaxPool(2x2)` + **`Flatten(1152)`** | `Adam(lr=0.001)`, `Dropout(0.25, 0.50)`, `EarlyStopping`, `ReduceLROnPlateau` | **`442,994`** | **80.52%** | 80.09% | 78.73% | 17.98% |
 
 ---
 
